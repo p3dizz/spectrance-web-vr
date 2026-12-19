@@ -149,6 +149,20 @@ input[type="range"]::-webkit-slider-thumb {
 .gesture-list b { color: #7ee3ff; }
 .tip { margin-top: 12px; font-size: 11px; color: var(--muted); line-height: 1.45; }
 
+/* Abilities ON/OFF list (green = ON, gray = OFF) */
+.ab-list { display: flex; flex-direction: column; gap: 4px; max-height: 290px; overflow-y: auto; margin-top: 8px; padding-right: 2px; }
+.ab-row {
+  display: flex; align-items: center; justify-content: space-between;
+  background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1);
+  border-radius: 9px; padding: 5px 8px; font-size: 11px; cursor: pointer;
+}
+.ab-row:hover { background: rgba(255,255,255,0.12); }
+.ab-dot { width: 9px; height: 9px; border-radius: 50%; margin-right: 7px; display: inline-block; background: #5a6375; }
+.ab-row.on .ab-dot { background: #22f07a; box-shadow: 0 0 8px rgba(34,240,122,0.75); }
+.ab-badge { font-size: 10px; font-weight: 800; color: #7e8aa0; }
+.ab-row.on .ab-badge { color: #22f07a; }
+.mode-status { font-size: 11px; color: #7ee3ff; margin-top: 6px; padding: 6px 8px; border-radius: 8px; background: rgba(0,200,255,0.08); }
+
 #hint {
   position: fixed; bottom: 13px; left: 50%; transform: translateX(-50%);
   background: rgba(8, 12, 24, 0.72); border: 1px solid rgba(255,255,255,0.16);

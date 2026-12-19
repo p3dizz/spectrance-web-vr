@@ -15,6 +15,8 @@ import { ParticlePhysics } from './physics.js';
 import { SphereParticleSystem } from './particles.js';
 import { HandTrackingSystem } from './handTracking.js';
 import { WristMenu } from './wristMenu.js';
+import { AbilityManager, ABILITY_DEFS } from './abilities.js';
+import { SandboxSystems, MATERIALS, GAME_MODES, SILHOUETTES } from './sandboxSystems.js';
 
 const STORAGE_KEY = 'spectrance_webvr_v1';
 
@@ -222,6 +224,8 @@ function updateAudio(dt) {
 // =========================================================================
 const colorEngine = new ColorModeEngine();
 const physics = new ParticlePhysics();
+const abilities = new AbilityManager();
+const systems = new SandboxSystems(scene, 7000);
 const particles = new SphereParticleSystem(scene, colorEngine, physics, state.count);
 const handTracker = new HandTrackingSystem(scene, camera, renderer);
 handTracker.bindDesktopEvents(renderer.domElement);
@@ -446,10 +450,179 @@ document.getElementById('btn-reset').addEventListener('click', () => {
   showToast('Сброшено по умолчанию');
 });
 
+// =========================================================================
+// 6b. Bind New Game Modes, Materials, 37 Abilities ON/OFF & Air Tools
+// =========================================================================
+const modeStatusEl = document.getElementById('mode-status');
+
+function setGameMode(modeId) {
+  if (systems.gameMode === 'sculpt' && modeId !== 'sculpt') {
+    abilities.exitSculptMode();
+    renderAbilitiesList();
+  }
+  systems.gameMode = modeId;
+  systems.sliced = false;
+  if (modeId === 'sculpt') {
+    abilities.enterSculptMode();
+    systems.saveSculptUndo(particles.positions, particles.targets, particles.count);
+    systems.saveShapeMemory(particles.positions, particles.mesh.instanceColor.array, particles.count);
+    renderAbilitiesList();
+    showToast('Лепка: магия и отталкивание выкл.');
+  } else if (modeId === 'silhouette') {
+    systems.buildSilhouetteShape(SILHOUETTES[systems.silhouetteIdx], particles.center);
+    showToast('Повтори силуэт: ' + SILHOUETTES[systems.silhouetteIdx]);
+  } else if (modeId === 'destruction') {
+    systems.buildDestructionTower(particles.positions, particles.velocities, particles.targets, particles.count, [particles.center[0], 0.08, particles.center[2]]);
+    abilities.set('destruction', true);
+    showToast('Разрушь башни руками!');
+  } else {
+    particles.setShape(state.shape, false);
+  }
+  document.querySelectorAll('#gamemodes-grid .act-btn').forEach(b => b.classList.toggle('active', b.dataset.gm === modeId));
+  const label = GAME_MODES.find(m => m.id === modeId)?.label || modeId;
+  if (modeStatusEl) modeStatusEl.textContent = 'Режим: ' + label;
+}
+
+const gmGrid = document.getElementById('gamemodes-grid');
+GAME_MODES.forEach(m => {
+  const b = document.createElement('button');
+  b.className = 'act-btn' + (m.id === systems.gameMode ? ' active' : '');
+  b.dataset.gm = m.id;
+  b.textContent = m.label;
+  b.addEventListener('click', () => setGameMode(m.id));
+  gmGrid.appendChild(b);
+});
+
+const matGrid = document.getElementById('materials-grid');
+Object.values(MATERIALS).forEach(mat => {
+  const b = document.createElement('button');
+  b.className = 'act-btn' + (mat.id === systems.materialId ? ' active' : '');
+  b.dataset.mat = mat.id;
+  b.textContent = mat.label;
+  b.addEventListener('click', () => {
+    systems.materialId = mat.id;
+    document.querySelectorAll('#materials-grid .act-btn').forEach(x => x.classList.toggle('active', x.dataset.mat === mat.id));
+    showToast('Материал: ' + mat.label);
+  });
+  matGrid.appendChild(b);
+});
+
+const abListEl = document.getElementById('ab-list');
+function renderAbilitiesList() {
+  if (!abListEl) return;
+  abListEl.innerHTML = '';
+  for (const a of ABILITY_DEFS) {
+    const isOn = abilities.isOn(a.id);
+    const row = document.createElement('div');
+    row.className = 'ab-row' + (isOn ? ' on' : '');
+    row.innerHTML = `<span><i class="ab-dot"></i>${a.label}</span><span class="ab-badge">${isOn ? 'ON' : 'OFF'}</span>`;
+    row.addEventListener('click', () => {
+      abilities.toggle(a.id);
+      renderAbilitiesList();
+    });
+    abListEl.appendChild(row);
+  }
+}
+renderAbilitiesList();
+
+document.getElementById('ab-all-on').addEventListener('click', () => { abilities.enableAll(); renderAbilitiesList(); showToast('Все способности ON'); });
+document.getElementById('ab-all-off').addEventListener('click', () => { abilities.disableAll(); renderAbilitiesList(); showToast('Все способности OFF'); });
+document.getElementById('ab-reset').addEventListener('click', () => { abilities.resetDefaults(); renderAbilitiesList(); showToast('Способности сброшены'); });
+
+document.getElementById('btn-sculpt-undo').addEventListener('click', () => showToast(systems.undoSculpt(particles.positions, particles.targets, particles.velocities, particles.count) ? 'Отменено' : 'Нет действий'));
+document.getElementById('btn-sculpt-redo').addEventListener('click', () => showToast(systems.redoSculpt(particles.positions, particles.targets, particles.velocities, particles.count) ? 'Возвращено' : 'Нет повторов'));
+document.getElementById('btn-sculpt-save').addEventListener('click', () => showToast(systems.saveSculptureToStorage(particles.positions, particles.targets, particles.count) ? 'Скульптура сохранена' : 'Ошибка сохранения'));
+document.getElementById('btn-sculpt-load').addEventListener('click', () => showToast(systems.loadSculptureFromStorage(particles.positions, particles.targets, particles.velocities, particles.count) ? 'Скульптура загружена' : 'Нет сохранённой'));
+document.getElementById('btn-sil-next').addEventListener('click', () => {
+  systems.silhouetteIdx = (systems.silhouetteIdx + 1) % SILHOUETTES.length;
+  setGameMode('silhouette');
+});
+document.getElementById('btn-clear-space').addEventListener('click', () => {
+  systems.clearGravityNodes(); systems.clearRails(); systems.sliced = false; systems.infected.fill(0); systems.portalActive = false;
+  particles.setShape('cloud', true); showToast('Пространство очищено');
+});
+
+document.getElementById('btn-rewind').addEventListener('click', () => {
+  if (!abilities.isOn('timeRewind')) return showToast('Включите «Перемотка назад»');
+  systems.timeRewinding = !systems.timeRewinding;
+  showToast(systems.timeRewinding ? '⏪ Перемотка...' : 'Перемотка стоп');
+});
+document.getElementById('btn-freeze').addEventListener('click', () => {
+  if (!abilities.isOn('freeze')) return showToast('Включите «Заморозка»');
+  systems.frozen = !systems.frozen;
+  showToast(systems.frozen ? '❄ Форма заморожена' : 'Разморожено');
+});
+document.getElementById('sl-timescale').addEventListener('input', (e) => {
+  systems.timeScale = parseFloat(e.target.value);
+  systems.timeStopped = systems.timeScale <= 0.01;
+  document.getElementById('val-timescale').textContent = systems.timeStopped ? 'СТОП' : systems.timeScale.toFixed(2) + '×';
+});
+document.getElementById('sl-wscale').addEventListener('input', (e) => {
+  systems.worldScale = parseFloat(e.target.value);
+  document.getElementById('val-wscale').textContent = systems.worldScale.toFixed(2) + '×';
+});
+document.getElementById('btn-slice').addEventListener('click', () => {
+  if (!abilities.isOn('sliceCloud')) return showToast('Включите «Разрезание облаков»');
+  systems.sliceSwarm(particles.positions, particles.count, particles.center, [1, 0, 0]);
+  showToast('Облако разделено на 2 роя!');
+});
+document.getElementById('btn-portal').addEventListener('click', () => {
+  if (!abilities.isOn('portals')) return showToast('Включите «Порталы»');
+  systems.portalActive = !systems.portalActive;
+  showToast(systems.portalActive ? 'Порталы активны' : 'Порталы выкл.');
+});
+document.getElementById('btn-add-node').addEventListener('click', () => {
+  if (!abilities.isOn('gravityNodes')) return showToast('Включите «Магнитные маяки»');
+  const p = handTracker.hands[1].active ? handTracker.hands[1].pos : [particles.center[0] + (Math.random() - 0.5) * 0.8, particles.center[1], particles.center[2]];
+  systems.addGravityNode(p, true, 16, 1.8); showToast('Добавлен маяк (притяжение)');
+});
+document.getElementById('btn-add-repnode').addEventListener('click', () => {
+  if (!abilities.isOn('gravityNodes')) return showToast('Включите «Магнитные маяки»');
+  const p = handTracker.hands[1].active ? handTracker.hands[1].pos : [particles.center[0] + (Math.random() - 0.5) * 0.8, particles.center[1], particles.center[2]];
+  systems.addGravityNode(p, false, 16, 1.8); showToast('Добавлен маяк (отталкивание)');
+});
+document.getElementById('btn-clear-nodes').addEventListener('click', () => { systems.clearGravityNodes(); showToast('Маяки удалены'); });
+document.getElementById('btn-clear-rails').addEventListener('click', () => { systems.clearRails(); showToast('Рельсы удалены'); });
+document.getElementById('btn-infect').addEventListener('click', () => {
+  if (!abilities.isOn('colorInfection')) abilities.set('colorInfection', true);
+  systems.seedInfection(particles.positions, particles.count, particles.center);
+  renderAbilitiesList(); showToast('Заражение светом запущено!');
+});
+document.getElementById('btn-mem-save').addEventListener('click', () => {
+  systems.saveShapeMemory(particles.positions, particles.mesh.instanceColor.array, particles.count);
+  showToast('Форма запомнена');
+});
+document.getElementById('btn-mem-restore').addEventListener('click', () => {
+  showToast(systems.restoreShapeMemory(particles.targets, particles.mesh.instanceColor, particles.count) ? 'Восстанавливаем форму!' : 'Нет сохранённой формы');
+});
+document.getElementById('btn-mic').addEventListener('click', () => {
+  abilities.set('voiceReact', true);
+  systems.enableMic();
+  renderAbilitiesList();
+  showToast('Микрофон подключён');
+});
+document.getElementById('sl-mirror').addEventListener('input', (e) => {
+  systems.mirrorAngleY = (parseFloat(e.target.value) * Math.PI) / 180;
+  document.getElementById('val-mirror').textContent = e.target.value + '°';
+});
+
 window.addEventListener('keydown', (e) => {
   if (e.key === 'm' || e.key === 'M') panelEl.classList.toggle('hidden');
   if (e.key === 'w' || e.key === 'W') wristMenu.toggle();
-  if (e.key === ' ') { e.preventDefault(); particles.explode(particles.center, 6.8); ensureAudio(); playChime(440); }
+  if (e.key === 'r' || e.key === 'R') {
+    if (abilities.isOn('timeRewind')) {
+      systems.timeRewinding = !systems.timeRewinding;
+      showToast(systems.timeRewinding ? '⏪ Перемотка' : 'Стоп перемотки');
+    }
+  }
+  if (e.key === ' ') {
+    e.preventDefault();
+    if (abilities.isOn('waves')) {
+      particles.explode(particles.center, 6.8);
+      if (abilities.isOn('autoRestore')) systems.scheduleAutoRestore();
+      ensureAudio(); playChime(440);
+    }
+  }
 });
 
 function syncUI() {
@@ -521,20 +694,43 @@ renderer.setAnimationLoop((now, frame) => {
     wristMenu.toggle();
     playChime(920);
   }
-  for (const p of handTracker.snapEvents) {
-    particles.explode(p, 5.8);
-    playChime(980);
+  if (abilities.isOn('clapReact')) {
+    for (const p of handTracker.snapEvents) {
+      particles.explode(p, 5.8);
+      if (abilities.isOn('autoRestore')) systems.scheduleAutoRestore();
+      playChime(980);
+    }
   }
-  for (const p of handTracker.fastSwipeEvents) {
-    particles.spawnEnergyWave(p, 0x00e5ff, 2.2);
+  if (abilities.isOn('waves')) {
+    for (const p of handTracker.fastSwipeEvents) {
+      particles.spawnEnergyWave(p, 0x00e5ff, 2.2);
+    }
   }
-  if (handTracker.divergeEvent) {
+  if (handTracker.divergeEvent && abilities.isOn('twoHandCombo') && abilities.isOn('rings')) {
     particles.explode(handTracker.divergeEvent, 7.6);
+    if (abilities.isOn('autoRestore')) systems.scheduleAutoRestore();
     playChime(480);
   }
 
-  // Two hands smoothly compress / stretch entire 3D sphere cloud
-  physics.cloudScale = handTracker.squeezeScale;
+  // Mic clap detection
+  if (abilities.isOn('voiceReact') || abilities.isOn('clapReact')) {
+    systems.updateMic();
+    if (systems.clapDetected && abilities.isOn('clapReact')) {
+      particles.explode(particles.center, 6.2);
+      playChime(760);
+    }
+  }
+
+  // Index finger draws physical Particle Rails when enabled
+  const rHand = handTracker.hands[1];
+  if (abilities.isOn('particleRail') && rHand.active && rHand.gesture === 'indexPoint') {
+    systems.beginRailPoint(rHand.indexTip, 0x38f2ff);
+  } else {
+    systems.endRail();
+  }
+
+  // Two hands smoothly compress / stretch or drive Time Slow!
+  physics.cloudScale = abilities.isOn('twoHandCombo') ? handTracker.squeezeScale : 1.0;
 
   // Dynamic point light follows active right/left hand
   const lh = handTracker.hands[1].active ? handTracker.hands[1] : handTracker.hands[0];
@@ -546,7 +742,22 @@ renderer.setAnimationLoop((now, frame) => {
     handLight.intensity = 0.25;
   }
 
-  particles.update(handTracker.hands, time, dt, audioMetrics);
+  // Silhouette accuracy timer
+  if (systems.gameMode === 'silhouette') {
+    systems.silhouetteTimer += dt;
+    if (Math.floor(time * 2) !== Math.floor((time - dt) * 2)) {
+      const acc = systems.evaluateSilhouetteAccuracy(particles.positions, particles.count);
+      if (modeStatusEl) modeStatusEl.textContent = `Силуэт: ${SILHOUETTES[systems.silhouetteIdx]} · ${systems.silhouetteTimer.toFixed(1)}с · Точность ${acc}%`;
+    }
+  }
+
+  // Eye/Head focus ray fallback (honest alternative when WebXR Eye Tracking is unavailable)
+  const focusPt = abilities.isOn('eyeFocus')
+    ? (lh.active ? lh.indexTip : [camera.position.x + Math.sin(camera.rotation.y) * -1.8, camera.position.y, camera.position.z - 1.8])
+    : null;
+
+  systems.syncVisuals(abilities, time);
+  particles.update(handTracker.hands, time, dt, audioMetrics, abilities, systems, focusPt, MATERIALS[systems.materialId]);
   wristMenu.update(handTracker.hands[0], handTracker.hands[1], time, dt);
 
   if (!session) {

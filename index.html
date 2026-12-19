@@ -35,6 +35,9 @@
   <!-- Rainbow-bordered futuristic floating panel (matches reference storyboard 10s!) -->
   <aside id="control-panel" class="rainbow-card">
     <nav class="sidebar" id="sidebar">
+      <button class="side-btn" data-sec="MODES"><span>🎮</span>MODES</button>
+      <button class="side-btn" data-sec="ABILITIES"><span>⚡</span>ABILITIES</button>
+      <button class="side-btn" data-sec="TOOLS"><span>🛠</span>TOOLS</button>
       <button class="side-btn active" data-sec="COLOR"><span>🎨</span>COLOR</button>
       <button class="side-btn" data-sec="SHAPES"><span>🧊</span>SHAPES</button>
       <button class="side-btn" data-sec="PHYSICS"><span>🌀</span>PHYSICS</button>
@@ -44,6 +47,78 @@
     </nav>
 
     <div class="panel-body">
+      <!-- GAME MODES & MATERIALS -->
+      <section class="sec" id="sec-MODES">
+        <h2>ИГРОВЫЕ РЕЖИМЫ</h2>
+        <div class="grid-2" id="gamemodes-grid"></div>
+        <div class="mode-status" id="mode-status">Режим: Свободная песочница</div>
+        <h2 style="margin-top:12px;">МАТЕРИАЛЫ</h2>
+        <div class="grid-2" id="materials-grid"></div>
+        <div class="row-btns">
+          <button class="act-btn" id="btn-sculpt-undo">Undo</button>
+          <button class="act-btn" id="btn-sculpt-redo">Redo</button>
+        </div>
+        <div class="row-btns">
+          <button class="act-btn" id="btn-sculpt-save">Сохр. форму</button>
+          <button class="act-btn" id="btn-sculpt-load">Загр. форму</button>
+        </div>
+        <div class="row-btns">
+          <button class="act-btn" id="btn-sil-next">Силуэт ▸</button>
+          <button class="act-btn danger" id="btn-clear-space">Очистить всё</button>
+        </div>
+      </section>
+
+      <!-- MY ABILITIES (37 ON/OFF) -->
+      <section class="sec" id="sec-ABILITIES">
+        <h2>МОИ СПОСОБНОСТИ (ON / OFF)</h2>
+        <div class="row-btns">
+          <button class="act-btn" id="ab-all-on">Вкл. всё</button>
+          <button class="act-btn" id="ab-all-off">Выкл. всё</button>
+          <button class="act-btn" id="ab-reset">Сброс</button>
+        </div>
+        <div class="ab-list" id="ab-list"></div>
+      </section>
+
+      <!-- TIME, TOOLS, PORTALS, INFECTION, MIRROR -->
+      <section class="sec" id="sec-TOOLS">
+        <h2>ВРЕМЯ, МАСШТАБ И ИНСТРУМЕНТЫ</h2>
+        <div class="row-btns">
+          <button class="act-btn" id="btn-rewind">⏪ Перемотка (R)</button>
+          <button class="act-btn" id="btn-freeze">❄ Заморозка</button>
+        </div>
+        <div class="sl-row">
+          <div class="sl-head"><span>Скорость времени</span><span id="val-timescale">1.00×</span></div>
+          <input type="range" id="sl-timescale" min="0" max="1" step="0.05" value="1" />
+        </div>
+        <div class="sl-row">
+          <div class="sl-head"><span>Масштаб (Муравей / Великан)</span><span id="val-wscale">1.00×</span></div>
+          <input type="range" id="sl-wscale" min="0.25" max="2.4" step="0.05" value="1" />
+        </div>
+        <div class="row-btns">
+          <button class="act-btn" id="btn-slice">✂ Разрезать рой</button>
+          <button class="act-btn" id="btn-portal">🌀 Портал</button>
+        </div>
+        <div class="row-btns">
+          <button class="act-btn" id="btn-add-node">+ Маяк (прит.)</button>
+          <button class="act-btn" id="btn-add-repnode">+ Маяк (отт.)</button>
+        </div>
+        <div class="row-btns">
+          <button class="act-btn" id="btn-clear-nodes">Убрать маяки</button>
+          <button class="act-btn" id="btn-clear-rails">Убрать рельсы</button>
+        </div>
+        <div class="row-btns">
+          <button class="act-btn" id="btn-infect">☢ Заразить светом</button>
+          <button class="act-btn" id="btn-mem-save">Запомнить форму</button>
+        </div>
+        <div class="row-btns">
+          <button class="act-btn" id="btn-mem-restore">Вернуть форму</button>
+          <button class="act-btn" id="btn-mic">🎤 Микрофон</button>
+        </div>
+        <div class="sl-row">
+          <div class="sl-head"><span>Угол зеркала</span><span id="val-mirror">0°</span></div>
+          <input type="range" id="sl-mirror" min="-90" max="90" step="5" value="0" />
+        </div>
+      </section>
       <!-- COLOR -->
       <section class="sec active" id="sec-COLOR">
         <h2>COLOR MODES (12)</h2>

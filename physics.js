@@ -77,14 +77,31 @@ export class ParticlePhysics {
     const audioBeat = options.audioBeat || 0;
     const audioMid = options.audioMid || 0;
     const scale = this.cloudScale;
+    const ab = options.abilities || null;
+    const sys = options.systems || null;
+    const mat = options.material || null;
+    const colorArr = options.colorArr || null;
+    const focusPt = options.focusPoint || null;
+    const on = (id) => (ab ? ab.isOn(id) : true);
+
+    if (sys && (sys.frozen || (on('timeStop') && sys.timeStopped))) {
+      return; // Freeze / full time stop preserves exact particle sculpture!
+    }
+
+    const effectiveDt = dt * (sys ? (on('timeSlow') ? Math.max(sys.maxSlowFactor, sys.timeScale) : 1.0) : 1.0);
+    const matGrav = mat ? mat.gravityScale * 4.2 : 0;
+    const matFluid = mat ? mat.fluid : fluid;
+    const matDamp = Math.exp(-(mat ? mat.damping : this.damping) * effectiveDt);
+    const matCohesion = mat ? mat.cohesion : 0;
 
     this.vortexSurge = Math.max(0, this.vortexSurge - dt * 3.8);
     this.waveBoost = Math.max(0, this.waveBoost - dt * 3.2);
 
-    // Build 3D spatial hash for real bead-to-bead soft collisions
-    const sepR = this.sphereRadius * 2.05;
+    // Build 3D spatial hash for real bead-to-bead soft collisions & color mixing
+    const sepR = this.sphereRadius * (mat ? mat.radiusScale : 1.0) * 2.05;
     const sepR2 = sepR * sepR;
-    const doCollide = this.collisionEnabled && count <= 5500;
+    const doCollide = this.collisionEnabled && on('collisions') && count <= 5500;
+    const doColorMix = on('colorMix') && Boolean(colorArr);
     const cellInv = 1.0 / Math.max(0.03, sepR * 1.15);
 
     if (doCollide) {
@@ -121,21 +138,115 @@ export class ParticlePhysics {
         ty += Math.sin((tx - cx) * 4.2 + time * 3.0) * Math.cos((tz - cz) * 4.2 - time * 2.2) * (0.16 + audioMid * 0.14);
       }
 
-      // Smooth shape morphing spring (disabled when gravity pulls strongly)
-      const gravMask = Math.abs(grav) > 0.25 ? 0.18 : 1.0;
-      ax += (tx - px) * spring * gravMask;
-      ay += (ty - py) * spring * gravMask;
-      az += (tz - pz) * spring * gravMask;
+      // Smooth shape morphing spring (sculpt mode holds exact sculpted mass!)
+      const isSculpt = sys && sys.gameMode === 'sculpt';
+      const activeGrav = on('gravity') ? (grav + matGrav) : (isSculpt ? 0 : matGrav * 0.5);
+      const gravMask = Math.abs(activeGrav) > 0.25 ? 0.14 : 1.0;
+      const effSpring = isSculpt ? Math.max(spring, 5.2) : spring;
+      if (on('shapeControl') || isSculpt) {
+        ax += (tx - px) * effSpring * gravMask;
+        ay += (ty - py) * effSpring * gravMask;
+        az += (tz - pz) * effSpring * gravMask;
+      }
 
-      // Gravity
-      ay -= grav;
+      // Gravity (respects ON/OFF switch + material weight!)
+      ay -= activeGrav;
 
-      // Fluid-like divergence-free curl motion
+      // Fluid-like divergence-free curl motion (scaled by material: Smoke > Spark > Mercury > Sand)
       const sx = px * 1.35, sy = py * 1.35, sz = pz * 1.35;
-      const fBoost = fluid + audioMid * 0.9;
+      const fBoost = (isSculpt ? 0.04 : matFluid) + audioMid * 0.9 + (sys && on('voiceReact') ? sys.micLevel * 2.8 : 0);
       ax += Math.sin(sy * 1.3 + time * 0.68) * Math.cos(sz * 1.15 - time * 0.42) * fBoost;
       ay += Math.sin(sz * 1.28 - time * 0.58) * Math.cos(sx * 1.2 + time * 0.48) * fBoost;
       az += Math.sin(sx * 1.38 + time * 0.52) * Math.cos(sy * 1.25 - time * 0.61) * fBoost;
+
+      // Boids Flocking Behavior (cohesion toward center/flock, hand avoidance, finger lure!)
+      if (sys && on('boids')) {
+        const flockId = on('flockSplit') ? (sys.groupIds[i] || 0) : 0;
+        const fcX = cx + (flockId === 1 ? 0.55 : -0.55) * (on('flockSplit') ? 1 : 0);
+        const toFCx = fcX - px, toFCy = cy - py, toFCz = cz - pz;
+        const fd = Math.hypot(toFCx, toFCy, toFCz) + 0.05;
+        ax += (toFCx / fd) * 2.2 * sys.boidFlockSize;
+        ay += (toFCy / fd) * 2.2 * sys.boidFlockSize;
+        az += (toFCz / fd) * 2.2 * sys.boidFlockSize;
+        // Follow luminous fingertip lure!
+        if (on('followFinger') && h1 && h1.active) {
+          const lx = h1.pos[0] - px, ly = h1.pos[1] - py, lz = h1.pos[2] - pz;
+          const ld = Math.hypot(lx, ly, lz) + 0.05;
+          if (ld > 0.22 && ld < 2.5) {
+            ax += (lx / ld) * sys.boidSpeed * 2.8;
+            ay += (ly / ld) * sys.boidSpeed * 2.8;
+            az += (lz / ld) * sys.boidSpeed * 2.8;
+          } else if (ld <= 0.22) {
+            // Orbit around hand instead of crashing straight into it
+            ax += (-lz / ld) * 5.2;
+            az += (lx / ld) * 5.2;
+          }
+        }
+      }
+
+      // Gravity Nodes / Magnetic Beacons (orbiting multi-core physics)
+      if (sys && on('gravityNodes')) {
+        for (const node of sys.gravityNodes) {
+          if (!node.active) continue;
+          const ndx = node.pos[0] - px, ndy = node.pos[1] - py, ndz = node.pos[2] - pz;
+          const nd2 = ndx * ndx + ndy * ndy + ndz * ndz + 0.06;
+          const nd = Math.sqrt(nd2);
+          if (nd < node.radius) {
+            const isAtt = node.strength >= 0;
+            if ((isAtt && on('nodeAttract')) || (!isAtt && on('nodeRepel'))) {
+              const fall = 1 - nd / node.radius;
+              const nf = (node.strength * fall) / nd2;
+              ax += (ndx / nd) * nf - (ndz / nd) * 1.4 * fall;
+              ay += (ndy / nd) * nf;
+              az += (ndz / nd) * nf + (ndx / nd) * 1.4 * fall;
+            }
+          }
+        }
+      }
+
+      // Particle Rails (Brush-Ribbon physical tracks!)
+      if (sys && on('particleRail') && sys.rails.length > 0) {
+        const rail = sys.rails[i % sys.rails.length];
+        if (rail.points.length >= 2) {
+          const rIdx = Math.floor(((i * 7 + time * 18) % rail.points.length + rail.points.length) % rail.points.length);
+          const nIdx = (rIdx + 1) % rail.points.length;
+          const rp = rail.points[rIdx], np = rail.points[nIdx];
+          ax += (rp[0] - px) * 9.0 + (np[0] - rp[0]) * 18.0;
+          ay += (rp[1] - py) * 9.0 + (np[1] - rp[1]) * 18.0;
+          az += (rp[2] - pz) * 9.0 + (np[2] - rp[2]) * 18.0;
+        }
+      }
+
+      // Pinch-Portals (suck into portalIn → teleport out of portalOut!)
+      if (sys && on('portals') && sys.portalActive) {
+        const ptx = sys.portalIn[0] - px, pty = sys.portalIn[1] - py, ptz = sys.portalIn[2] - pz;
+        const ptd = Math.hypot(ptx, pty, ptz) + 1e-4;
+        if (ptd < 0.14) {
+          px = sys.portalOut[0] + (Math.random() - 0.5) * 0.08;
+          py = sys.portalOut[1] + (Math.random() - 0.5) * 0.08;
+          pz = sys.portalOut[2] + (Math.random() - 0.5) * 0.08;
+          vx = (Math.random() - 0.5) * 1.2 + 0.8;
+          vy = (Math.random() - 0.5) * 0.8;
+          vz = (Math.random() - 0.5) * 1.2;
+        } else if (ptd < 0.75) {
+          const pf = (1 - ptd / 0.75) * 16.0;
+          ax += (ptx / ptd) * pf;
+          ay += (pty / ptd) * pf;
+          az += (ptz / ptd) * pf;
+        }
+      }
+
+      // Head/Pointer Focus Gaze Fallback (gently parts spheres around focus point)
+      if (focusPt && on('eyeFocus') && on('focusPart')) {
+        const fx = px - focusPt[0], fy = py - focusPt[1], fz = pz - focusPt[2];
+        const fd = Math.hypot(fx, fy, fz) + 1e-4;
+        if (fd < 0.42) {
+          const fp = (1 - fd / 0.42) * 10.5;
+          ax += (fx / fd) * fp;
+          ay += (fy / fd) * fp;
+          az += (fz / fd) * fp;
+        }
+      }
 
       // Audio / wave radial pulse
       const rx = px - cx, ry = py - cy, rz = pz - cz;
@@ -174,10 +285,23 @@ export class ParticlePhysics {
             const bd2 = bx * bx + by * by + bz * bz;
             if (bd2 < sepR2 && bd2 > 1e-6) {
               const bd = Math.sqrt(bd2);
-              const push = ((sepR - bd) / bd) * 58.0;
+              const push = ((sepR - bd) / bd) * (matCohesion > 0 ? 38.0 : 58.0);
               ax += bx * push;
               ay += by * push;
               az += bz * push;
+              if (matCohesion > 0.01 && bd > sepR * 0.85) {
+                ax -= bx * matCohesion;
+                ay -= by * matCohesion;
+                az -= bz * matCohesion;
+              }
+              if (doColorMix) {
+                const mr = (colorArr[i3] + colorArr[j3]) * 0.5;
+                const mg = (colorArr[i3 + 1] + colorArr[j3 + 1]) * 0.5;
+                const mb = (colorArr[i3 + 2] + colorArr[j3 + 2]) * 0.5;
+                colorArr[i3] += (mr - colorArr[i3]) * 0.04;
+                colorArr[i3 + 1] += (mg - colorArr[i3 + 1]) * 0.04;
+                colorArr[i3 + 2] += (mb - colorArr[i3 + 2]) * 0.04;
+              }
             }
             checked++;
           }
@@ -200,7 +324,7 @@ export class ParticlePhysics {
         const invD = 1 / d;
         const ux = dx * invD, uy = dy * invD, uz = dz * invD;
 
-        if (h.gesture === 'fist') {
+        if (h.gesture === 'fist' && on('attract')) {
           // Black hole event horizon pull + ribbon swirl!
           const shell = 0.14;
           const pull = (d > shell ? (d - shell) * att * 2.2 : -(shell - d) * 44.0) * inf;
@@ -210,15 +334,20 @@ export class ParticlePhysics {
           const sw = (3.8 + h.speed * 2.2) * inf;
           ax += -uz * sw;
           az +=  ux * sw;
-        } else if (h.gesture === 'pinch' || (pinchGrabActive && hi === 1)) {
-          // Precise cluster grab & move
+        } else if ((h.gesture === 'pinch' || (pinchGrabActive && hi === 1)) && on('shapeControl')) {
+          // Precise cluster grab & move (and Mirror Sculpt symmetry!)
           if (d < 0.42) {
             const pInf = (1 - d / 0.42);
             ax += ux * 16.0 * pInf + h.vel[0] * pInf * 9.5;
             ay += uy * 16.0 * pInf + h.vel[1] * pInf * 9.5;
             az += uz * 16.0 * pInf + h.vel[2] * pInf * 9.5;
+            if (sys && sys.gameMode === 'sculpt') {
+              targets[i3] += h.vel[0] * pInf * effectiveDt * 0.9;
+              targets[i3 + 1] += h.vel[1] * pInf * effectiveDt * 0.9;
+              targets[i3 + 2] += h.vel[2] * pInf * effectiveDt * 0.9;
+            }
           }
-        } else if (h.gesture === 'twoFingers' || beamActive) {
+        } else if ((h.gesture === 'twoFingers' || beamActive) && on('waves')) {
           // Swirling energy beam stream along hand forward direction
           const bdx = h.dir[0], bdy = h.dir[1], bdz = h.dir[2];
           const rbx = px - hx, rby = py - hy, rbz = pz - hz;
@@ -235,7 +364,7 @@ export class ParticlePhysics {
               az += (taz / dA) * 9.0 * bi + bdz * 11.5 * bi + ux * 5.0 * bi;
             }
           }
-        } else if (h.gesture === 'openPalm') {
+        } else if (h.gesture === 'openPalm' && on('repel')) {
           // Strong kinetic repel shockwave
           ax -= ux * rep * inf;
           ay -= uy * rep * inf;
@@ -243,8 +372,8 @@ export class ParticlePhysics {
           ax += h.vel[0] * inf * 4.8;
           ay += h.vel[1] * inf * 4.8;
           az += h.vel[2] * inf * 4.8;
-        } else {
-          // Gentle magnetic brush push while moving cursor / hand
+        } else if (on('shapeControl') && !(sys && sys.gameMode === 'sculpt')) {
+          // Gentle magnetic brush push while moving cursor / hand (disabled in strict sculpt idle!)
           ax += (h.vel[0] * 4.6 - ux * rep * 0.22) * inf;
           ay += (h.vel[1] * 4.6 - uy * rep * 0.22) * inf;
           az += (h.vel[2] * 4.6 - uz * rep * 0.22) * inf;
@@ -258,19 +387,19 @@ export class ParticlePhysics {
         }
       }
 
-      // Symplectic Euler integration + inertia damping + max speed clamp
-      vx = (vx + ax * dt) * damp;
-      vy = (vy + ay * dt) * damp;
-      vz = (vz + az * dt) * damp;
+      // Symplectic Euler integration + material inertia damping + max speed clamp
+      vx = (vx + ax * effectiveDt) * matDamp;
+      vy = (vy + ay * effectiveDt) * matDamp;
+      vz = (vz + az * effectiveDt) * matDamp;
       const spd = Math.hypot(vx, vy, vz);
       if (spd > 7.2) {
         const k = 7.2 / spd;
         vx *= k; vy *= k; vz *= k;
       }
 
-      px += vx * dt;
-      py += vy * dt;
-      pz += vz * dt;
+      px += vx * effectiveDt;
+      py += vy * effectiveDt;
+      pz += vz * effectiveDt;
 
       // Soft spherical containment & floor bounce
       const bx = px - cx, by = py - cy, bz = pz - cz;

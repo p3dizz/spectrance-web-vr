@@ -185,35 +185,89 @@ export class SphereParticleSystem {
     this.spawnEnergyWave(origin, 0xff52c8, 3.6);
   }
 
-  update(hands, time, dt, audio) {
-    // Physics step
-    this.physics.step(
-      this.positions, this.velocities, this.targets, this.count,
-      hands, time, dt,
-      {
-        shapeId: this.currentShape,
-        audioBeat: audio.beat,
-        audioMid: audio.mid
+  update(hands, time, dt, audio, abilities = null, systems = null, focusPoint = null, material = null) {
+    // True Time Rewind restoring historical positions, velocities & colors!
+    if (systems && abilities && abilities.isOn('timeRewind') && systems.timeRewinding) {
+      systems.stepRewind(this.positions, this.velocities, this.mesh.instanceColor, this.count);
+    } else {
+      // Physics step
+      this.physics.step(
+        this.positions, this.velocities, this.targets, this.count,
+        hands, time, dt,
+        {
+          shapeId: this.currentShape,
+          audioBeat: audio.beat,
+          audioMid: audio.mid,
+          abilities,
+          systems,
+          material,
+          colorArr: this.mesh.instanceColor.array,
+          focusPoint
+        }
+      );
+
+      // Update dynamic colors unless sliced or color infection owns them
+      if (systems && systems.sliced) {
+        const arr = this.mesh.instanceColor.array;
+        const cA = systems.swarmColorA, cB = systems.swarmColorB;
+        for (let i = 0; i < this.count; i++) {
+          const c = systems.groupIds[i] === 1 ? cB : cA;
+          arr[i * 3] = c[0]; arr[i * 3 + 1] = c[1]; arr[i * 3 + 2] = c[2];
+        }
+        this.mesh.instanceColor.needsUpdate = true;
+      } else {
+        this.colorEngine.updateColors(
+          this.mesh.instanceColor,
+          this.positions,
+          this.velocities,
+          this.colorCoords,
+          this.count,
+          time,
+          audio
+        );
       }
-    );
 
-    // Update dynamic colors for all 12 color modes
-    this.colorEngine.updateColors(
-      this.mesh.instanceColor,
-      this.positions,
-      this.velocities,
-      this.colorCoords,
-      this.count,
-      time,
-      audio
-    );
+      // Color Infection wave propagation
+      if (systems && abilities && abilities.isOn('colorInfection')) {
+        const stopH = hands[0]?.active ? hands[0].pos : null;
+        systems.stepInfection(this.positions, this.mesh.instanceColor, this.count, dt, stopH);
+      }
 
-    // Write packed 4x4 instance matrices directly (zero THREE.Matrix4 allocations!)
+      // Eye / Head Focus glow boost
+      if (focusPoint && abilities && abilities.isOn('eyeFocus') && abilities.isOn('focusGlow')) {
+        const arr = this.mesh.instanceColor.array;
+        for (let i = 0; i < this.count; i++) {
+          const d2 = (this.positions[i*3]-focusPoint[0])**2 + (this.positions[i*3+1]-focusPoint[1])**2 + (this.positions[i*3+2]-focusPoint[2])**2;
+          if (d2 < 0.25) {
+            const b = 1.0 + (1.0 - d2 / 0.25) * 0.65;
+            arr[i*3] *= b; arr[i*3+1] *= b; arr[i*3+2] *= b;
+          }
+        }
+        this.mesh.instanceColor.needsUpdate = true;
+      }
+
+      // Record history snapshot for genuine Time Rewind
+      if (systems && abilities && abilities.isOn('timeRewind')) {
+        systems.recordHistory(this.positions, this.velocities, this.mesh.instanceColor.array, this.count);
+      }
+
+      // Shape Memory auto-restore timer
+      if (systems && abilities && abilities.isOn('shapeMemory') && abilities.isOn('autoRestore') && systems._restoreCountdown > 0) {
+        systems._restoreCountdown -= dt;
+        if (systems._restoreCountdown <= 0) {
+          systems.restoreShapeMemory(this.targets, this.mesh.instanceColor, this.count);
+        }
+      }
+    }
+
+    // Write packed 4x4 instance matrices directly (scaled by worldScale for Giant/Ant mode!)
     const pos = this.positions;
     const mat = this._matArr;
-    const szBase = this.sphereSize;
+    const wScale = (systems && (!abilities || abilities.isOn('scaleControl'))) ? systems.worldScale : 1.0;
+    const szBase = this.sphereSize * (material ? material.radiusScale : 1.0) * wScale;
     const sizes = this.sizeScales;
     const beatScale = 1 + audio.beat * 0.16;
+    const cx = this.center[0], cy = this.center[1], cz = this.center[2];
 
     for (let i = 0; i < this.count; i++) {
       const m = i * 16;
@@ -222,9 +276,9 @@ export class SphereParticleSystem {
       mat[m] = s;      mat[m + 1] = 0;  mat[m + 2] = 0;  mat[m + 3] = 0;
       mat[m + 4] = 0;  mat[m + 5] = s;  mat[m + 6] = 0;  mat[m + 7] = 0;
       mat[m + 8] = 0;  mat[m + 9] = 0;  mat[m + 10] = s; mat[m + 11] = 0;
-      mat[m + 12] = pos[i3];
-      mat[m + 13] = pos[i3 + 1];
-      mat[m + 14] = pos[i3 + 2];
+      mat[m + 12] = cx + (pos[i3] - cx) * wScale;
+      mat[m + 13] = cy + (pos[i3 + 1] - cy) * wScale;
+      mat[m + 14] = cz + (pos[i3 + 2] - cz) * wScale;
       mat[m + 15] = 1;
     }
     this.mesh.instanceMatrix.needsUpdate = true;
