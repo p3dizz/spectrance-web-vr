@@ -302,6 +302,10 @@ export class ParticlePhysics {
         }
       }
 
+      // Relative vector to simulation center (used by Dimension Shift, waves, vortex)
+      const rx = px - cx, ry = py - cy, rz = pz - cz;
+      const rcDist = Math.hypot(rx, ry, rz) + 1e-4;
+
       // ---- 5. Dimension Shift (Calm Golden Mist <-> Fast Neon Storm + cross-layer ripple) ----
       if (cosmic && on('dimensionShift')) {
         if (cosmic.dimension === 0) {
@@ -325,8 +329,6 @@ export class ParticlePhysics {
       }
 
       // Audio / wave radial pulse
-      const rx = px - cx, ry = py - cy, rz = pz - cz;
-      const rcDist = Math.hypot(rx, ry, rz) + 1e-4;
       if (audioBeat > 0.05 || this.waveBoost > 0.05) {
         const pulse = audioBeat * 2.6 + this.waveBoost * 3.2;
         ax += (rx / rcDist) * pulse;
