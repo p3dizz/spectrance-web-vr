@@ -305,11 +305,12 @@ export class HandTrackingSystem {
       this.snapEvents.push([h.pos[0], h.pos[1], h.pos[2]]);
     }
 
-    if (h.pinch > 0.74 / sens) h.gesture = 'pinch';
+    if (h.pinch > 0.78 / sens) h.gesture = 'pinch';
     else if (indexUp && middleUp && ringDown && pinkyDown) h.gesture = 'twoFingers';
     else if (indexUp && !middleUp && ringDown && pinkyDown) h.gesture = 'indexPoint';
-    else if (h.curl >= 0.58 / sens) h.gesture = 'fist';
-    else if (h.curl <= 0.28 * sens) h.gesture = 'openPalm';
+    // Strict fist check: ALL 4 fingers tightly curled so relaxed hands NEVER pull spheres constantly!
+    else if (h.curl >= (0.78 / sens) && h.indexCurl > 0.68 && h.middleCurl > 0.68 && h.ringCurl > 0.68 && h.pinkyCurl > 0.68) h.gesture = 'fist';
+    else if (h.curl <= 0.24 * sens) h.gesture = 'openPalm';
     else h.gesture = 'idle';
 
     // Fast swipe emits energy wave

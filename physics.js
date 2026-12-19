@@ -82,6 +82,8 @@ export class ParticlePhysics {
     const mat = options.material || null;
     const colorArr = options.colorArr || null;
     const focusPt = options.focusPoint || null;
+    const cosmic = options.cosmic || null;
+    const colliders = cosmic ? cosmic.getActiveColliders() : null;
     const on = (id) => (ab ? ab.isOn(id) : true);
 
     if (sys && (sys.frozen || (on('timeStop') && sys.timeStopped))) {
@@ -248,6 +250,80 @@ export class ParticlePhysics {
         }
       }
 
+      // ---- 1. Supernova Compression Star ----
+      if (cosmic && on('supernova') && cosmic.supernovaCharge > 0.05) {
+        const sxN = cosmic.supernovaCenter[0] - px;
+        const syN = cosmic.supernovaCenter[1] - py;
+        const szN = cosmic.supernovaCenter[2] - pz;
+        const sdN = Math.hypot(sxN, syN, szN) + 0.04;
+        const sPull = cosmic.supernovaCharge * 18.0;
+        ax += (sxN / sdN) * sPull + (Math.random() - 0.5) * cosmic.supernovaCharge * 2.5;
+        ay += (syN / sdN) * sPull + (Math.random() - 0.5) * cosmic.supernovaCharge * 2.5;
+        az += (szN / sdN) * sPull + (Math.random() - 0.5) * cosmic.supernovaCharge * 2.5;
+      }
+
+      // ---- 2. Reality Rift (crack in mid-air pouring opposite-color / opposite-gravity stream!) ----
+      if (cosmic && on('realityRift') && cosmic.rifts.length > 0) {
+        for (const r of cosmic.rifts) {
+          const rdx = px - r.pos[0], rdy = py - r.pos[1], rdz = pz - r.pos[2];
+          const rd = Math.hypot(rdx, rdy, rdz) + 1e-4;
+          if (rd < 0.65) {
+            const rf = (1 - rd / 0.65) * 9.5;
+            ax += (rdx / rd) * rf * 0.6 + r.dir[0] * rf * 0.4;
+            ay += 4.8 * (1 - rd / 0.65); // Opposite upward gravity stream!
+            az += (rdz / rd) * rf * 0.6 + 1.2 * (1 - rd / 0.65);
+            if (colorArr) {
+              // Opposite vivid cyan/magenta tint pouring out of crack
+              colorArr[i3] = colorArr[i3] * 0.8 + 0.04;
+              colorArr[i3 + 1] = colorArr[i3 + 1] * 0.8 + 0.92 * 0.2;
+              colorArr[i3 + 2] = Math.min(1.4, colorArr[i3 + 2] * 0.8 + 0.25);
+            }
+          }
+        }
+      }
+
+      // ---- 3. Persistent Black Hole with Flat Fiery Accretion Disk + Lensing ----
+      if (cosmic && on('blackHoleDisk') && cosmic.bhActive) {
+        const bx = cosmic.bhPos[0] - px, by = cosmic.bhPos[1] - py, bz = cosmic.bhPos[2] - pz;
+        const bd = Math.hypot(bx, by, bz) + 0.04;
+        if (bd < 0.85) {
+          // Flat fiery accretion ring pull & fast tangential orbit
+          const targetR = 0.24;
+          const radialPull = (bd - targetR) * 16.0;
+          ax += (bx / bd) * radialPull - (bz / bd) * 7.8;
+          az += (bz / bd) * radialPull + (bx / bd) * 7.8;
+          ay += by * 12.0; // Flatten into accretion disk!
+        } else if (bd < 2.2) {
+          // Subtle gravitational lensing bend around the black hole
+          const lens = 1.6 / (bd * bd + 0.25);
+          ax += (bx / bd) * lens - (bz / bd) * lens * 0.4;
+          ay += (by / bd) * lens;
+          az += (bz / bd) * lens + (bx / bd) * lens * 0.4;
+        }
+      }
+
+      // ---- 5. Dimension Shift (Calm Golden Mist <-> Fast Neon Storm + cross-layer ripple) ----
+      if (cosmic && on('dimensionShift')) {
+        if (cosmic.dimension === 0) {
+          // Calm golden mist: slow gentle vertical drift
+          ax *= 0.42; ay = ay * 0.42 + 0.35; az *= 0.42;
+        } else {
+          // Fast neon storm: extra swirl & lift
+          ax += (-rz / rcDist) * 1.45;
+          az += ( rx / rcDist) * 1.45;
+        }
+        if (cosmic.ripple.active) {
+          const rxD = px - cosmic.ripple.pos[0], ryD = py - cosmic.ripple.pos[1], rzD = pz - cosmic.ripple.pos[2];
+          const rDist = Math.hypot(rxD, ryD, rzD) + 1e-4;
+          if (rDist < 1.8) {
+            const rf = cosmic.ripple.strength * (1 - rDist / 1.8) * 4.5;
+            ax += (rxD / rDist) * rf;
+            ay += (ryD / rDist) * rf;
+            az += (rzD / rDist) * rf;
+          }
+        }
+      }
+
       // Audio / wave radial pulse
       const rx = px - cx, ry = py - cy, rz = pz - cz;
       const rcDist = Math.hypot(rx, ry, rz) + 1e-4;
@@ -372,11 +448,11 @@ export class ParticlePhysics {
           ax += h.vel[0] * inf * 4.8;
           ay += h.vel[1] * inf * 4.8;
           az += h.vel[2] * inf * 4.8;
-        } else if (on('shapeControl') && !(sys && sys.gameMode === 'sculpt')) {
-          // Gentle magnetic brush push while moving cursor / hand (disabled in strict sculpt idle!)
-          ax += (h.vel[0] * 4.6 - ux * rep * 0.22) * inf;
-          ay += (h.vel[1] * 4.6 - uy * rep * 0.22) * inf;
-          az += (h.vel[2] * 4.6 - uz * rep * 0.22) * inf;
+        } else if (on('shapeControl') && !(sys && sys.gameMode === 'sculpt') && h.speed > 0.35) {
+          // NO constant idle pull or push! Only react smoothly when hand is actually moving fast.
+          ax += h.vel[0] * 3.8 * inf;
+          ay += h.vel[1] * 3.8 * inf;
+          az += h.vel[2] * 3.8 * inf;
         }
 
         // Wrist rotation amplifies swirl around hand!
@@ -421,6 +497,29 @@ export class ParticlePhysics {
           vy = -vy * 0.44;
           vx *= 0.88;
           vz *= 0.88;
+        }
+      }
+
+      // Collisions against toggleable 3D Scene Objects (Shield Sphere, Crystal, Pedestal)
+      if (colliders && colliders.length > 0 && on('envCollisions')) {
+        for (const c of colliders) {
+          if (c.type === 'sphere') {
+            const dxC = px - c.pos[0], dyC = py - c.pos[1], dzC = pz - c.pos[2];
+            const dC = Math.hypot(dxC, dyC, dzC) + 1e-4;
+            if (dC < c.r) {
+              const nx = dxC / dC, ny = dyC / dC, nz = dzC / dC;
+              px = c.pos[0] + nx * c.r; py = c.pos[1] + ny * c.r; pz = c.pos[2] + nz * c.r;
+              const vn = vx * nx + vy * ny + vz * nz;
+              if (vn < 0) { vx -= nx * vn * 1.4; vy -= ny * vn * 1.4; vz -= nz * vn * 1.4; }
+            }
+          } else if (c.type === 'disc') {
+            const hd = Math.hypot(px - c.pos[0], pz - c.pos[2]);
+            if (hd < c.r && py < c.pos[1] && py > c.pos[1] - 0.16 && vy < 0) {
+              py = c.pos[1];
+              vy = -vy * 0.35;
+              vx *= 0.9; vz *= 0.9;
+            }
+          }
         }
       }
 

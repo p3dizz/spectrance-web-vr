@@ -22,7 +22,7 @@ export const ABILITY_DEFS = [
   { id: 'gravity',          label: 'Гравитация', def: false },
   { id: 'envCollisions',    label: 'Столкновения с окружением', def: true },
   { id: 'boids',            label: 'Поведение Boids', def: false },
-  { id: 'followFinger',     label: 'Следование за пальцем', def: true },
+  { id: 'followFinger',     label: 'Следование за пальцем', def: false },
   { id: 'flockSplit',       label: 'Разделение на стаи', def: true },
   { id: 'timeSlow',         label: 'Замедление времени', def: true },
   { id: 'destruction',      label: 'Разрушение конструкций', def: true },
@@ -41,7 +41,13 @@ export const ABILITY_DEFS = [
   { id: 'autoRestore',      label: 'Автовосстановление скульптур', def: false },
   { id: 'eyeFocus',         label: 'Реакция на взгляд/голову', def: false },
   { id: 'focusGlow',        label: 'Свечение в точке фокуса', def: true },
-  { id: 'focusPart',        label: 'Расступание перед взглядом', def: true }
+  { id: 'focusPart',        label: 'Расступание перед взглядом', def: true },
+  // Cosmic & Living Matter Abilities (5)
+  { id: 'supernova',        label: 'Рождение сверхновой', def: true },
+  { id: 'realityRift',      label: 'Разрез реальности', def: true },
+  { id: 'blackHoleDisk',    label: 'Чёрная дыра (аккреция)', def: true },
+  { id: 'quantumWeb',       label: 'Квантовая паутина', def: true },
+  { id: 'dimensionShift',   label: 'Сдвиг измерений', def: true }
 ];
 
 // Abilities forcibly switched OFF by default when entering Sandbox Sculpt mode (§7 & §15)

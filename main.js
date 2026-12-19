@@ -17,6 +17,7 @@ import { HandTrackingSystem } from './handTracking.js';
 import { WristMenu } from './wristMenu.js';
 import { AbilityManager, ABILITY_DEFS } from './abilities.js';
 import { SandboxSystems, MATERIALS, GAME_MODES, SILHOUETTES } from './sandboxSystems.js';
+import { CosmicFXSystem } from './cosmicFX.js';
 
 const STORAGE_KEY = 'spectrance_webvr_v1';
 
@@ -226,6 +227,7 @@ const colorEngine = new ColorModeEngine();
 const physics = new ParticlePhysics();
 const abilities = new AbilityManager();
 const systems = new SandboxSystems(scene, 7000);
+const cosmic = new CosmicFXSystem(scene);
 const particles = new SphereParticleSystem(scene, colorEngine, physics, state.count);
 const handTracker = new HandTrackingSystem(scene, camera, renderer);
 handTracker.bindDesktopEvents(renderer.domElement);
@@ -269,7 +271,19 @@ function applyBackgroundMode() {
 }
 
 const wristMenu = new WristMenu(scene, camera, {
-  getState: () => ({ ...state, fps: Math.round(fpsSmoothed) }),
+  getState: () => ({
+    ...state,
+    fps: Math.round(fpsSmoothed),
+    gameMode: systems.gameMode,
+    materialId: systems.materialId,
+    timeRewinding: systems.timeRewinding,
+    frozen: systems.frozen,
+    portalActive: systems.portalActive,
+    worldScale: systems.worldScale,
+    dimension: cosmic.dimension,
+    objects: cosmic.objectStates,
+    abilities: abilities.state
+  }),
   setColorMode: (id) => { state.colorMode = id; colorEngine.setMode(id); syncUI(); saveState(); playChime(820); },
   nudgeSaturation: (d) => { state.saturation = Math.max(0, Math.min(1.8, state.saturation + d)); colorEngine.saturation = state.saturation; syncUI(); saveState(); },
   nudgeBrightness: (d) => { state.brightness = Math.max(0.4, Math.min(1.6, state.brightness + d)); colorEngine.brightness = state.brightness; syncUI(); saveState(); },
@@ -283,6 +297,7 @@ const wristMenu = new WristMenu(scene, camera, {
   nudgeAttraction: (d) => { state.attraction = Math.max(2, Math.min(38, state.attraction + d)); physics.attraction = state.attraction; syncUI(); saveState(); },
   nudgeRepulsion: (d) => { state.repulsion = Math.max(2, Math.min(42, state.repulsion + d)); physics.repulsion = state.repulsion; syncUI(); saveState(); },
   toggleBloom: () => { state.bloom = !state.bloom; bloomPass.strength = state.bloom ? state.bloomStrength : 0; syncUI(); saveState(); },
+  cycleBg: () => { state.bgMode = (state.bgMode + 1) % 3; applyBackgroundMode(); syncUI(); saveState(); },
   toggleMusic: () => { setMusicPlaying(!state.musicOn); syncUI(); saveState(); },
   spawnWave: () => { particles.spawnEnergyWave(particles.center, 0x38e2ff, 3.2); physics.waveBoost = 1.4; playChime(580); },
   nudgeSize: (d) => { state.size = Math.max(0.45, Math.min(1.95, state.size + d)); particles.setSphereSize(state.size); syncUI(); saveState(); },
@@ -291,8 +306,61 @@ const wristMenu = new WristMenu(scene, camera, {
   nudgeHandSens: (d) => { state.handSens = Math.max(0.4, Math.min(2.2, state.handSens + d)); handTracker.sensitivity = state.handSens; syncUI(); saveState(); },
   nudgeCount: (d) => { state.count = Math.max(800, Math.min(6000, state.count + d)); particles.setCount(state.count); syncUI(); saveState(); },
   resetDefaults: () => { Object.assign(state, DEFAULT_STATE); applyStateToSubsystems(); particles.setCount(state.count); particles.setShape(state.shape, true); syncUI(); saveState(); showToast('Сброшено'); },
-  saveProfile: () => saveState(false)
+  saveProfile: () => saveState(false),
+  // New complete Wrist Menu actions
+  setGameMode: (m) => setGameMode(m),
+  setMaterial: (id) => { systems.materialId = id; showToast('Материал: ' + MATERIALS[id].label); },
+  toggleAbility: (id) => { abilities.toggle(id); renderAbilitiesList(); },
+  enableAllAbilities: () => { abilities.enableAll(); renderAbilitiesList(); },
+  disableAllAbilities: () => { abilities.disableAll(); renderAbilitiesList(); },
+  resetAbilities: () => { abilities.resetDefaults(); renderAbilitiesList(); },
+  toggleObject: (k) => { const on = cosmic.toggleObject(k); showToast(`${k}: ${on ? 'ВКЛ' : 'ВЫКЛ'}`); },
+  clearObjects: () => { cosmic.clearObjects(); state.showBoxFrame = false; particles.setShowBoxFrame(false); showToast('Предметы убраны'); },
+  triggerSupernova: () => fireSupernova(),
+  spawnRift: () => { if (!abilities.isOn('realityRift')) return; cosmic.spawnRift(handTracker.hands[1].active ? handTracker.hands[1].pos : particles.center); playChime(880); showToast('Разрез реальности!'); },
+  toggleBlackHole: () => { const on = cosmic.toggleBlackHole(handTracker.hands[1].active ? handTracker.hands[1].pos : particles.center); playChime(on ? 320 : 620); showToast(on ? 'Чёрная дыра ВКЛ' : 'Чёрная дыра ВЫКЛ'); },
+  pulseWeb: () => { cosmic.webSurge = 1.6; playChime(1040); showToast('Квантовая паутина!'); },
+  shiftDimension: () => shiftDim(),
+  toggleRewind: () => { if (abilities.isOn('timeRewind')) systems.timeRewinding = !systems.timeRewinding; },
+  toggleFreeze: () => { if (abilities.isOn('freeze')) systems.frozen = !systems.frozen; },
+  nudgeTimeScale: (d) => { systems.timeScale = Math.max(0, Math.min(1, systems.timeScale + d)); systems.timeStopped = systems.timeScale <= 0.01; },
+  nudgeWorldScale: (d) => { systems.worldScale = Math.max(0.25, Math.min(2.4, systems.worldScale + d)); },
+  sliceSwarm: () => { if (abilities.isOn('sliceCloud')) systems.sliceSwarm(particles.positions, particles.count, particles.center, [1, 0, 0]); },
+  togglePortal: () => { if (abilities.isOn('portals')) systems.portalActive = !systems.portalActive; },
+  addNode: (att) => { if (abilities.isOn('gravityNodes')) systems.addGravityNode(handTracker.hands[1].active ? handTracker.hands[1].pos : particles.center, att, 16, 1.8); },
+  seedInfection: () => { abilities.set('colorInfection', true); systems.seedInfection(particles.positions, particles.count, particles.center); renderAbilitiesList(); },
+  enableMic: () => { abilities.set('voiceReact', true); systems.enableMic(); renderAbilitiesList(); },
+  sculptUndo: () => systems.undoSculpt(particles.positions, particles.targets, particles.velocities, particles.count),
+  sculptRedo: () => systems.redoSculpt(particles.positions, particles.targets, particles.velocities, particles.count),
+  sculptSave: () => showToast(systems.saveSculptureToStorage(particles.positions, particles.targets, particles.count) ? 'Сохранено' : 'Ошибка'),
+  saveMemory: () => { systems.saveShapeMemory(particles.positions, particles.mesh.instanceColor.array, particles.count); showToast('Форма запомнена'); },
+  restoreMemory: () => systems.restoreShapeMemory(particles.targets, particles.mesh.instanceColor, particles.count),
+  clearSpace: () => { systems.clearGravityNodes(); systems.clearRails(); cosmic.clearRifts(); systems.sliced = false; systems.infected.fill(0); systems.portalActive = false; particles.setShape('cloud', true); }
 });
+
+function fireSupernova() {
+  if (!abilities.isOn('supernova')) return;
+  const p = [...particles.center];
+  cosmic.triggerSupernovaBurst(p);
+  particles.explode(p, 11.5);
+  particles.spawnEnergyWave(p, 0xffd040, 5.0);
+  particles.spawnEnergyWave(p, 0xff3ee0, 4.2);
+  ensureAudio(); playChime(300);
+  showToast('СВЕРХНОВАЯ!');
+}
+
+function shiftDim() {
+  if (!abilities.isOn('dimensionShift')) return;
+  const d = cosmic.shiftDimension(handTracker.hands[1].active ? handTracker.hands[1].pos : particles.center);
+  if (d === 0) {
+    state.colorMode = 'fire'; colorEngine.setMode('fire');
+    showToast('Измерение: Золотой туман');
+  } else {
+    state.colorMode = 'neon'; colorEngine.setMode('neon');
+    showToast('Измерение: Неоновый шторм');
+  }
+  syncUI(); ensureAudio(); playChime(d === 0 ? 520 : 940);
+}
 
 // Allow clicking directly on the floating 3D Wrist Menu on desktop
 const menuRay = new THREE.Raycaster();
@@ -331,7 +399,7 @@ async function startXR(mode) {
     await renderer.xr.setSession(session);
     btnAR.textContent = mode === 'immersive-ar' ? 'Выйти MR' : 'MR Passthrough';
     btnVR.textContent = mode === 'immersive-vr' ? 'Выйти VR' : 'VR';
-    particles.setCenter(0, 1.28, -1.05, true);
+    particles.setCenter(0, 1.28, -1.25, true);
     applyBackgroundMode();
     session.addEventListener('end', () => {
       activeXRMode = null;
@@ -615,6 +683,10 @@ window.addEventListener('keydown', (e) => {
       showToast(systems.timeRewinding ? '⏪ Перемотка' : 'Стоп перемотки');
     }
   }
+  if (e.key === 'n' || e.key === 'N') fireSupernova();
+  if (e.key === 'k' || e.key === 'K') { if (abilities.isOn('realityRift')) { cosmic.spawnRift(handTracker.hands[1].active ? handTracker.hands[1].pos : particles.center); playChime(880); showToast('Разрез реальности!'); } }
+  if (e.key === 'h' || e.key === 'H') { if (abilities.isOn('blackHoleDisk')) { const on = cosmic.toggleBlackHole(handTracker.hands[1].active ? handTracker.hands[1].pos : particles.center); showToast(on ? 'Чёрная дыра ВКЛ' : 'Чёрная дыра ВЫКЛ'); } }
+  if (e.key === 'd' || e.key === 'D') shiftDim();
   if (e.key === ' ') {
     e.preventDefault();
     if (abilities.isOn('waves')) {
@@ -756,8 +828,49 @@ renderer.setAnimationLoop((now, frame) => {
     ? (lh.active ? lh.indexTip : [camera.position.x + Math.sin(camera.rotation.y) * -1.8, camera.position.y, camera.position.z - 1.8])
     : null;
 
+  // Supernova charge when palms come close together + Quantum Web storm surge!
+  if (handTracker.twoHandsActive && handTracker.palmDistance < 0.34) {
+    if (abilities.isOn('supernova')) {
+      cosmic.supernovaCharge = Math.min(1.0, cosmic.supernovaCharge + dt * 0.75);
+      cosmic.supernovaCenter = [
+        (handTracker.hands[0].pos[0] + handTracker.hands[1].pos[0]) * 0.5,
+        (handTracker.hands[0].pos[1] + handTracker.hands[1].pos[1]) * 0.5,
+        (handTracker.hands[0].pos[2] + handTracker.hands[1].pos[2]) * 0.5
+      ];
+    }
+    if (abilities.isOn('quantumWeb')) cosmic.webSurge = Math.min(1.5, cosmic.webSurge + dt * 2.2);
+  } else if (cosmic.supernovaCharge > 0.65 && handTracker.divergeEvent && abilities.isOn('supernova')) {
+    fireSupernova();
+  } else {
+    cosmic.supernovaCharge = Math.max(0, cosmic.supernovaCharge - dt * 1.4);
+  }
+
+  // Hold pinch ~1.4s spawns persistent Black Hole with flat fiery accretion disk!
+  const rPinch = handTracker.hands[1].active && handTracker.hands[1].gesture === 'pinch';
+  if (rPinch && abilities.isOn('blackHoleDisk')) {
+    cosmic.bhHoldTimer += dt;
+    if (cosmic.bhHoldTimer > 1.4) {
+      cosmic.bhHoldTimer = 0;
+      const on = cosmic.toggleBlackHole(handTracker.hands[1].pos);
+      showToast(on ? 'Чёрная дыра (аккреция) ВКЛ' : 'Чёрная дыра ВЫКЛ');
+    }
+  } else {
+    cosmic.bhHoldTimer = 0;
+  }
+
+  // Fast swipe opens Reality Rift crack!
+  if (abilities.isOn('realityRift') && handTracker.fastSwipeEvents.length > 0 && handTracker.hands[1].speed > 2.6) {
+    cosmic.spawnRift(handTracker.fastSwipeEvents[0]);
+  }
+
+  // Snap toggles Dimension Shift (Golden Mist <-> Neon Storm)!
+  if (abilities.isOn('dimensionShift') && handTracker.snapEvents.length > 0) {
+    shiftDim();
+  }
+
   systems.syncVisuals(abilities, time);
-  particles.update(handTracker.hands, time, dt, audioMetrics, abilities, systems, focusPt, MATERIALS[systems.materialId]);
+  cosmic.update(particles.positions, particles.mesh.instanceColor.array, particles.count, handTracker.hands, abilities, time, dt);
+  particles.update(handTracker.hands, time, dt, audioMetrics, abilities, systems, focusPt, MATERIALS[systems.materialId], cosmic);
   wristMenu.update(handTracker.hands[0], handTracker.hands[1], time, dt);
 
   if (!session) {

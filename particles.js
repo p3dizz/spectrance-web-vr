@@ -185,7 +185,7 @@ export class SphereParticleSystem {
     this.spawnEnergyWave(origin, 0xff52c8, 3.6);
   }
 
-  update(hands, time, dt, audio, abilities = null, systems = null, focusPoint = null, material = null) {
+  update(hands, time, dt, audio, abilities = null, systems = null, focusPoint = null, material = null, cosmic = null) {
     // True Time Rewind restoring historical positions, velocities & colors!
     if (systems && abilities && abilities.isOn('timeRewind') && systems.timeRewinding) {
       systems.stepRewind(this.positions, this.velocities, this.mesh.instanceColor, this.count);
@@ -202,7 +202,8 @@ export class SphereParticleSystem {
           systems,
           material,
           colorArr: this.mesh.instanceColor.array,
-          focusPoint
+          focusPoint,
+          cosmic
         }
       );
 
