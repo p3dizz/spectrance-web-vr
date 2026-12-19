@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>Spectrance Web VR — 3D Spheres &amp; Hand Tracking</title>
+  <link rel="stylesheet" href="./style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three/build/three.module.js",
+        "three/addons/": "./vendor/three/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <canvas id="vr-canvas"></canvas>
+
+  <!-- Minimal top bar -->
+  <header id="hud-top">
+    <div class="brand">
+      <span class="rainbow-dot"></span>
+      <h1>SPECTRANCE</h1>
+      <span id="telemetry">60 FPS · 2.6k</span>
+    </div>
+    <div class="top-actions">
+      <button id="btn-ar" class="pill mr" disabled>MR Passthrough</button>
+      <button id="btn-vr" class="pill" disabled>VR</button>
+      <button id="btn-wrist" class="pill">Wrist Menu (W)</button>
+      <button id="btn-ui" class="pill">Меню (M)</button>
+    </div>
+  </header>
+
+  <!-- Rainbow-bordered futuristic floating panel (matches reference storyboard 10s!) -->
+  <aside id="control-panel" class="rainbow-card">
+    <nav class="sidebar" id="sidebar">
+      <button class="side-btn active" data-sec="COLOR"><span>🎨</span>COLOR</button>
+      <button class="side-btn" data-sec="SHAPES"><span>🧊</span>SHAPES</button>
+      <button class="side-btn" data-sec="PHYSICS"><span>🌀</span>PHYSICS</button>
+      <button class="side-btn" data-sec="EFFECTS"><span>✨</span>EFFECTS</button>
+      <button class="side-btn" data-sec="HANDS"><span>✋</span>HANDS</button>
+      <button class="side-btn" data-sec="SETTINGS"><span>⚙</span>SETTINGS</button>
+    </nav>
+
+    <div class="panel-body">
+      <!-- COLOR -->
+      <section class="sec active" id="sec-COLOR">
+        <h2>COLOR MODES (12)</h2>
+        <div class="grid-3" id="color-modes-grid"></div>
+        <div class="sl-row">
+          <div class="sl-head"><span>Скорость смены</span><span id="val-cspeed">0.22</span></div>
+          <input type="range" id="sl-cspeed" min="0" max="1.5" step="0.02" value="0.22" />
+        </div>
+        <div class="sl-row">
+          <div class="sl-head"><span>Яркость</span><span id="val-cbri">108%</span></div>
+          <input type="range" id="sl-cbri" min="0.4" max="1.6" step="0.02" value="1.08" />
+        </div>
+        <div class="sl-row">
+          <div class="sl-head"><span>Насыщенность</span><span id="val-csat">118%</span></div>
+          <input type="range" id="sl-csat" min="0" max="1.8" step="0.02" value="1.18" />
+        </div>
+        <div class="sl-head" style="margin-top:8px;"><span>Своя палитра (Gradient)</span></div>
+        <div class="color-pickers">
+          <input type="color" id="cp-0" value="#ff2468" />
+          <input type="color" id="cp-1" value="#00e1ff" />
+          <input type="color" id="cp-2" value="#9b4dff" />
+        </div>
+      </section>
+
+      <!-- SHAPES -->
+      <section class="sec" id="sec-SHAPES">
+        <h2>3D SHAPES</h2>
+        <div class="grid-2" id="shapes-grid"></div>
+        <div class="row-btns">
+          <button class="act-btn" id="btn-frame">Рамка куба: ВКЛ</button>
+          <button class="act-btn" id="btn-snap-shape">Собрать заново</button>
+        </div>
+      </section>
+
+      <!-- PHYSICS -->
+      <section class="sec" id="sec-PHYSICS">
+        <h2>PHYSICS</h2>
+        <div class="sl-row">
+          <div class="sl-head"><span>Гравитация</span><span id="val-grav">0.0</span></div>
+          <input type="range" id="sl-grav" min="-4" max="9" step="0.2" value="0" />
+        </div>
+        <div class="sl-row">
+          <div class="sl-head"><span>Притяжение (кулак)</span><span id="val-att">18</span></div>
+          <input type="range" id="sl-att" min="2" max="38" step="1" value="18" />
+        </div>
+        <div class="sl-row">
+          <div class="sl-head"><span>Отталкивание (ладонь)</span><span id="val-rep">22</span></div>
+          <input type="range" id="sl-rep" min="2" max="42" step="1" value="22" />
+        </div>
+        <div class="sl-row">
+          <div class="sl-head"><span>Вихрь</span><span id="val-vrt">0.0</span></div>
+          <input type="range" id="sl-vrt" min="0" max="10" step="0.2" value="0" />
+        </div>
+        <div class="sl-row">
+          <div class="sl-head"><span>Текучесть (Fluid)</span><span id="val-fld">0.45</span></div>
+          <input type="range" id="sl-fld" min="0" max="2.5" step="0.05" value="0.45" />
+        </div>
+        <div class="row-btns">
+          <button class="act-btn" id="btn-collide">Коллизии: ВКЛ</button>
+          <button class="act-btn danger" id="btn-explode">Взрыв!</button>
+        </div>
+      </section>
+
+      <!-- EFFECTS -->
+      <section class="sec" id="sec-EFFECTS">
+        <h2>EFFECTS &amp; AUDIO</h2>
+        <div class="sl-row">
+          <div class="sl-head"><span>Сила Bloom</span><span id="val-bloom">0.55</span></div>
+          <input type="range" id="sl-bloom" min="0" max="1.4" step="0.05" value="0.55" />
+        </div>
+        <div class="sl-row">
+          <div class="sl-head"><span>Размер 3D-шаров</span><span id="val-size">1.00×</span></div>
+          <input type="range" id="sl-size" min="0.45" max="1.95" step="0.05" value="1.0" />
+        </div>
+        <div class="row-btns">
+          <button class="act-btn" id="btn-bloom-tgl">Bloom: ВКЛ</button>
+          <button class="act-btn" id="btn-music">Музыка: ВЫКЛ</button>
+        </div>
+        <div class="row-btns">
+          <button class="act-btn" id="btn-wave">Энерго-волна</button>
+          <button class="act-btn" id="btn-bg">Фон: Комната</button>
+        </div>
+      </section>
+
+      <!-- HANDS -->
+      <section class="sec" id="sec-HANDS">
+        <h2>HAND TRACKING</h2>
+        <div class="row-btns">
+          <button class="act-btn" id="btn-hands-tgl">Трекинг: ВКЛ</button>
+          <button class="act-btn" id="btn-vhands-tgl">Вирт. руки: ВКЛ</button>
+        </div>
+        <div class="sl-row">
+          <div class="sl-head"><span>Чувствительность</span><span id="val-hsens">1.0×</span></div>
+          <input type="range" id="sl-hsens" min="0.4" max="2.2" step="0.1" value="1.0" />
+        </div>
+        <ul class="gesture-list">
+          <li><b>ЛКМ / Кулак</b> — чёрная дыра (притяжение)</li>
+          <li><b>ПКМ / Ладонь</b> — отталкивание</li>
+          <li><b>P / Pinch</b> — захват группы шариков</li>
+          <li><b>B / 2 пальца</b> — энергетический луч</li>
+          <li><b>Shift + мышь / 2 руки</b> — сжать и растянуть</li>
+          <li><b>Поворот левой ладони к себе</b> — Wrist Menu</li>
+        </ul>
+      </section>
+
+      <!-- SETTINGS -->
+      <section class="sec" id="sec-SETTINGS">
+        <h2>SETTINGS</h2>
+        <div class="sl-row">
+          <div class="sl-head"><span>Количество 3D-шаров</span><span id="val-cnt">2 600</span></div>
+          <input type="range" id="sl-cnt" min="800" max="6000" step="200" value="2600" />
+        </div>
+        <div class="row-btns">
+          <button class="act-btn" id="btn-save">Сохранить</button>
+          <button class="act-btn" id="btn-reset">По умолч.</button>
+        </div>
+        <p class="tip">
+          В шлеме <b>Meta Quest 3S</b> откройте через <b>Quest Browser</b> (по HTTPS или localhost) и нажмите <b>MR Passthrough</b> или <b>VR</b>.
+        </p>
+      </section>
+    </div>
+  </aside>
+
+  <div id="hint">ЛКМ — чёрная дыра · ПКМ — оттолкнуть · B — луч · P — захват · Space — взрыв · W — Wrist Menu · M — панель</div>
+  <div id="toast"></div>
+
+  <script type="module" src="./main.js"></script>
+</body>
+</html>
